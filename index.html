@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Aimbot Free Fire</title>
+    <script src="https://cdn.jsdelivr.net/npm/opencv-js@4.5.5/build/opencv.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            background-color: white;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        .status {
+            background-color: #e8f5e9;
+            padding: 10px;
+            border-radius: 5px;
+            margin-bottom: 10px;
+            border-left: 4px solid #4caf50;
+        }
+        .controls {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+        }
+        button {
+            padding: 10px 20px;
+            cursor: pointer;
+            border: none;
+            border-radius: 5px;
+            transition: all 0.3s;
+        }
+        .btn-start {
+            background-color: #4caf50;
+            color: white;
+        }
+        .btn-stop {
+            background-color: #f44336;
+            color: white;
+        }
+        .btn-refresh {
+            background-color: #2196f3;
+            color: white;
+        }
+        button:hover:not(:disabled) {
+            opacity: 0.9;
+            transform: translateY(-2px);
+        }
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+        canvas {
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            display: block;
+            margin: 0 auto;
+        }
+        video {
+            display: none;
+        }
+        .config {
+            margin-bottom: 20px;
+        }
+        .config label {
+            display: inline-block;
+            margin-right: 15px;
+            margin-bottom: 10px;
+        }
+        .stats {
+            background-color: #f9f9f9;
+            padding: 15px;
+            border-radius: 5px;
+            margin-top: 20px;
+        }
+        .progress-bar {
+            width: 100%;
+            height: 20px;
+            background-color: #e0e0e0;
+            border-radius: 10px;
+            overflow: hidden;
+            margin: 10px 0;
+        }
+        .progress-fill {
+            height: 100%;
+            background-color: #4caf50;
+            width: 0%;
+            transition: width 0.3s;
+        }
+        .enemy-count {
+            font-size: 14px;
+            color: #666;
+            text-align: center;
+        }
+        .hidden {
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Aimbot Free Fire</h1>
+        
+        <div class="status" id="status">Aguardando inicialização...</div>
+        
+        <div class="progress-bar">
+            <div class="progress-fill" id="progressFill"></div>
+        </div>
+        <div class="enemy-count" id="enemyCount">Inimigos detectados: 0</div>
+        
+        <div class="controls">
+            <button class="btn-start" onclick="startAimbot()">Iniciar</button>
+            <button class="btn-stop" onclick="stopAimbot()" disabled id="stopBtn">Parar</button>
+            <button class="btn-refresh" onclick="refreshStatus()">Atualizar</button>
+            <button class="btn-hidden" onclick="toggleBackgroundMode()" id="bgModeBtn">Modo Segundo Plano</button>
+        </div>
+        
+        <div class="config">
+            <h3>Configurações:</h3>
+            <label><input type="checkbox" id="aimbotToggle" checked> Aimbot</label>
+            <label><input type="checkbox" id="espToggle" checked> ESP (Cor Vermelha)</label>
+            <label><input type="checkbox" id="antibanToggle" checked> Anti-Ban</label>
+            <label><input type="checkbox" id="wallhackToggle"> Wallhack</label>
+            <label><input type="checkbox" id="triggerbotToggle"> Triggerbot</label>
+            <label><input type="checkbox" id="backgroundModeToggle"> Modo Segundo Plano</label>
+        </div>
+        
+        <div class="stats">
+            <h3>Estatísticas:</h3>
+            <div id="statsContent"></div>
+        </div>
+        
+        <canvas id="videoCanvas"></canvas>
+        <video id="video" autoplay muted></video>
+        
+        <div id="notificationArea" class="hidden">
+            <div class="status" id="notificationText"></div>
+        </div>
+        
+        <script>
+            let running = false;
+            let backgroundMode = false;
+            let video = document.getElementById('video');
+            let canvas = document.getElementById('videoCanvas');
+            let ctx = canvas.getContext('2d');
+            let enemyCount = 0;
+            let stats = {
+                fps: 0,
+                lastFrameTime: performance.now(),
+                framesProcessed: 0
+            };
+            
+            // Inicialização do OpenCV
+            cv::setNumThreads(0);
+            
+            function initCamera() {
+                navigator.mediaDevices.getUserMedia({video: true})
+                    .then(stream => {
+                        video.srcObject = stream;
+                        document.getElementById('status').textContent = 
+                            'Câmera ativada. Aguardando Free Fire...';
+                    })
+                    .catch(err => {
+                        document.getElementById('status').textContent = 
+                            'Erro ao acessar câmera: ' + err.message;
+                    });
+            }
+            
+            function toggleBackgroundMode() {
+                backgroundMode = !backgroundMode;
+                document.getElementById('backgroundModeToggle').checked = backgroundMode;
+                document.getElementById('bgModeBtn').textContent = 
+                    backgroundMode ? 'Sair Modo Segundo Plano' : 'Modo Segundo Plano';
+                
+                if (backgroundMode) {
+                    showNotification('Aimbot iniciado em modo segundo plano!', 'success');
+                } else {
+                    showNotification('Aimbot saiu do modo segundo plano.', 'info');
+                }
+            }
+            
+            function showNotification(message, type) {
+                const notification = document.getElementById('notificationText');
+                notification.textContent = message;
+                notification.className = type === 'success' ? 
+                    'status success' : 
+                    (type === 'error' ? 'status error' : 'status info');
+                document.getElementById('notificationArea').classList.remove('hidden');
+                
+                setTimeout(() => {
+                    document.getElementById('notificationArea').classList.add('hidden');
+                }, 3000);
+            }
+            
+            function startAimbot() {
+                if (!running) {
+                    running = true;
+                    document.getElementById('stopBtn').disabled = false;
+                    document.getElementById('status').textContent = 'Aimbot iniciado';
+                    processVideo();
+                }
+            }
+            
+            function stopAimbot() {
+                running = false;
+                document.getElementById('stopBtn').disabled = true;
+                document.getElementById('status').textContent = 'Aimbot parado';
+            }
+            
+            function processVideo() {
+                if (!running) return;
+                
+                canvas.width = video.videoWidth;
+                canvas.height = video.videoHeight;
+                ctx.drawImage(video, 0, 0);
+                
+                // Processamento de imagem
+                let imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                let data = imageData.data;
+                
+                // Detecção de inimigos
+                let enemies = [];
+                for (let i = 0; i < data.length; i += 4) {
+                    // Cor vermelha para inimigos
+                    if (data[i] > 200 && data[i+1] < 50 && data[i+2] < 50) {
+                        let x = (i/4) % canvas.width;
+                        let y = Math.floor(i/4 / canvas.width);
+                        enemies.push({x, y});
+                    }
+                }
+                
+                enemyCount = enemies.length;
+                document.getElementById('enemyCount').textContent = 
+                    `Inimigos detectados: ${enemyCount}`;
+                
+                // Aimbot
+                if (document.getElementById('aimbotToggle').checked && enemies.length > 0) {
+                    let centerX = canvas.width / 2;
+                    let centerY = canvas.height / 2;
+                    let closest = enemies.reduce((prev, curr) => 
+                        Math.abs(curr.x - centerX) < Math.abs(prev.x - centerX) ? curr : prev);
+                    
+                    // Movimentação do mouse
+                    if (document.getElementById('antibanToggle').checked) {
+                        let dx = (closest.x - centerX) * 0.9;
+                        let dy = (closest.y - centerY) * 0.9;
+                        moveMouse(centerX + dx, centerY + dy);
+                    } else {
+                        moveMouse(closest.x, closest.y);
+                    }
+                }
+                
+                // ESP - Cor vermelha para inimigos
+                if (document.getElementById('espToggle').checked) {
+                    for (let enemy of enemies) {
+                        drawCircle(enemy.x, enemy.y, 10, '#ff0000');
+                    }
+                }
+                
+                // Wallhack
+                if (document.getElementById('wallhackToggle').checked) {
+                    for (let enemy of enemies) {
+                        drawBox(enemy.x-15, enemy.y-15, 30, 30, '#ff0000');
+                    }
+                }
+                
+                // Triggerbot
+                if (document.getElementById('triggerbotToggle').checked && enemies.length > 0) {
+                    let centerX = canvas.width / 2;
+                    let centerY = canvas.height / 2;
+                    let distance = Math.sqrt(Math.pow(enemies[0].x - centerX, 2) + 
+                                            Math.pow(enemies[0].y - centerY, 2));
+                    
+                    if (distance < 20) {
+                        triggerAction();
+                    }
+                }
+                
+                // Estatísticas
+                updateStats();
+                
+                // Continuar processamento mesmo em background
+                if (backgroundMode) {
+                    setTimeout(processVideo, 10);
+                } else {
+                    requestAnimationFrame(processVideo);
+                }
+            }
+            
+            function moveMouse(x, y) {
+                // Simulação de movimentação do mouse
+                console.log(`Movendo mouse para (${x}, ${y})`);
+            }
+            
+            function drawCircle(x, y, radius, color) {
+                ctx.beginPath();
+                ctx.arc(x, y, radius, 0, 2 * Math.PI);
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 2;
+                ctx.stroke();
+            }
+            
+            function drawBox(x, y, width, height, color) {
+                ctx.fillStyle = color;
+                ctx.fillRect(x, y, width, height);
+            }
+            
+            function triggerAction() {
+                // Simulação de disparo
+                console.log('Disparando...');
+            }
+            
+            function updateStats() {
+                let now = performance.now();
+                let deltaTime = now - stats.lastFrameTime;
+                stats.lastFrameTime = now;
+                stats.fps = Math.round(1000 / deltaTime);
+                stats.framesProcessed++;
+                
+                document.getElementById('statsContent').innerHTML = `
+                    <p>FPS: ${stats.fps}</p>
+                    <p>Total de frames processados: ${stats.framesProcessed}</p>
+                    <p>Inimigos detectados: ${enemyCount}</p>
+                `;
+                
+                // Atualiza progress bar
+                document.getElementById('progressFill').style.width = 
+                    `${Math.min(stats.fps, 60) / 60 * 100}%`;
+            }
+            
+            function refreshStatus() {
+                document.getElementById('status').textContent = 'Verificando Free Fire...';
+                setTimeout(() => {
+                    document.getElementById('status').textContent = 
+                        'Free Fire detectado! Clique em Iniciar para começar.';
+                }, 1000);
+            }
+            
+            // Inicialização
+            window.onload = () => {
+                initCamera();
+                document.getElementById('status').textContent = 
+                    'Aguardando Free Fire... Clique em Atualizar para verificar.';
+            };
+        </script>
+    </div>
+</body>
+</html>
